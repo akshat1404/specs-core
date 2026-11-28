@@ -1,0 +1,222 @@
+# specs-core: Design
+
+`specs-core` is a tool for **loop-driven development**: you describe a change as a spec, approve the tests that prove it, and a deterministic loop drives a coding agent (Claude Code) until those tests pass. You read the spec and the result, not the code.
+
+This document records the decisions made so far. Open questions are listed at the end.
+
+## Core idea
+
+Prompting an agent and then reviewing its code doesn't scale: the review becomes the bottleneck, and the agent's own claim that it's "done" can't be trusted. `specs-core` moves the human's effort to the two places where it matters most:
+
+1. **Before the work:** writing the spec and approving the tests.
+2. **After the work:** reading a short, verified result.
+
+Everything in between is run by a **loop written in code**, not by the agent. The loop calls the agent, runs the tests itself, checks the agent didn't cheat, and decides whether to retry or stop. Pass, fail, retry and stop are always decided by the tool, using real test results and git, never by what the agent says.
+
+## Scope
+
+- **JavaScript and TypeScript projects only**, for now. Other ecosystems (Go, Python) can be added later without changing the design.
+- **Claude Code** is the only supported agent, for now.
+
+## Where things live
+
+`specs-core` is a CLI (command-line tool) published to npm. The `specs-core` repo holds the tool's source code. It is never copied into apps.
+
+A consumer app runs `npx specs-core init`, which creates a single folder beside the app's code. (`npx` runs an npm package without installing it permanently.) Everything the tool needs lives in that one folder:
+
+```
+my-app/
+├── src/
+├── tests/                     ← the app's own tests (permanent spec tests land here)
+├── CLAUDE.md                  ← repo-wide coding standards and practices
+└── specs-core/
+    ├── config.json            ← repo-wide settings, auto-created
+    ├── locks.json             ← fingerprints of approved tests
+    └── specs/
+        ├── 0001-add-login.md
+        ├── 0002-fix-parser.md
+        └── 0003-new-cache.md
+```
+
+**`CLAUDE.md` vs specs.** Repo-wide coding standards and general practices go in `CLAUDE.md`, which Claude Code reads automatically at the start of every session. A spec contains only information about one task.
+
+## Specs
+
+Specs are numbered Markdown files in `specs-core/specs/`, one per task, kept as history in order (like database migrations).
+
+**Only the parts the tool must read have a fixed format. Everything else is free-form.**
+
+```md
+# New cache layer
+
+## Goal
+Free-form: what should be true when this is done, and why.
+
+## Acceptance criteria
+- AC1: Cache returns the value stored under a key.
+- AC2: Entries expire after their TTL.
+
+## Boundaries
+- May change: src/cache/
+- Must not change: src/api/
+
+## Out of scope
+Free-form: things the agent should not attempt.
+```
+
+- **Acceptance criteria (fixed, required).** An acceptance criterion is one specific, checkable statement of what "done" means. Each has an ID (AC1, AC2, ...) that tests and results refer back to.
+- **Boundaries (fixed, optional).** If present, the tool enforces them with a git check after every attempt. If absent, there's no file restriction.
+- **Goal, Out of scope and any other notes (free-form).** These are for the agent and for humans.
+- **Test mode (optional).** A spec can declare `tests: temporary` at the top. The default is permanent (see Tests).
+
+### Which spec runs
+
+By default, the loop runs **the latest spec that isn't done**. A spec is "done" once it has a Result section. If an earlier spec is unfinished, the tool asks which one you mean instead of silently skipping it.
+
+### What gets written back after a run
+
+Two sections are appended to the spec, kept visibly separate:
+
+```md
+## Result (written by the tool, verified)
+- Commits: a3fcace, 385ab20
+- Files changed: src/cache/store.ts, src/cache/expiry.ts
+- AC1 ✅  AC2 ❌ (attempt limit reached)
+- Full suite: passed
+
+## Summary (written by the agent)
+What changed and why, in a few lines.
+Workarounds: any mock, skip or special case used.
+```
+
+- **Result** comes from git and the test runner, so it can be trusted without reading code. Commit IDs link the spec to exactly the code it produced.
+- **Summary** explains intent and must declare any workaround. It is a claim, not a verified fact. If it contradicts the Result, the Result wins, and the contradiction is a red flag.
+
+The spec file therefore becomes the complete record: what was asked, what was verified, and what the agent says it did. There is no separate report file.
+
+## Config
+
+`specs-core/config.json` is created automatically on first run, and holds only settings true for the whole repo:
+
+```json
+{
+  "testCommand": "npx vitest run -t \"{filter}\"",
+  "maxAttempts": 5
+}
+```
+
+- **`testCommand`** runs only the tests whose names match `{filter}`, which the tool replaces with the spec's ID (e.g. `0003/`). It is auto-detected from the project (Vitest or Jest), and the user only edits it if the guess is wrong.
+- **`maxAttempts`** is how many implement-and-test rounds the loop tries before stopping and reporting back.
+
+Task-specific settings, like which files may change, belong in each spec, not here.
+
+## Tests
+
+### Naming
+
+Every test name carries its spec ID and acceptance criterion, e.g. `0003/AC2: entry is gone after its TTL passes`. This is how the tool maps tests to specs and results to criteria.
+
+### Which tests run
+
+- **During the loop:** only the current spec's tests, for speed.
+- **Once at the end:** the full suite, to catch regressions elsewhere. A full-suite failure doesn't block the spec. It is reported in the Result section.
+
+### Permanent vs temporary
+
+- **Permanent (default).** Tests are added to the app's own test suite and use the app's own runner. They keep guarding the spec after it's done, so a later change that breaks it is caught. The tool assumes the app's test setup exists.
+- **Temporary (opt-in per spec).** For one-off work like migrations or spikes (throwaway experiments). The tool does not assume any test setup:
+  1. It creates an isolated copy of the repo with a **git worktree** (a second checkout of the same repo in another folder).
+  2. It installs the app's dependencies there itself, using the package manager detected from the lockfile (`package-lock.json` for npm, `pnpm-lock.yaml` for pnpm, `yarn.lock` for Yarn).
+  3. It adds its own test runner (Vitest) in that copy only, never touching the app's `package.json`.
+  4. It runs the tests there, then deletes the worktree.
+
+  Dependencies are cached between runs so fresh installs stay fast.
+
+### Approval
+
+Tests are written by the agent from the spec, then approved by the user before any implementation starts. Approval happens in an interactive terminal checklist:
+
+```
+Spec 0003 · new-cache — 5 tests written, all verified failing
+
+AC1  Cache returns stored value
+  [x] returns the value saved under a key
+  [x] returns undefined for an unknown key
+AC2  Entries expire
+  [x] entry is gone after its TTL passes
+  [ ] entry survives exactly at the TTL boundary
+AC3  Max size
+  [x] oldest entry is evicted when full
+
+↑↓ move · space toggle · v view code · enter confirm
+```
+
+- Each test shows a one-line plain-English description. Code is only shown on request.
+- Tests are grouped by acceptance criterion.
+- Only tests verified to **fail before implementation** are offered. A test that already passes proves nothing, so it's flagged instead.
+- Unticking a test means "rewrite it", with an optional one-line reason.
+- The loop won't start until every acceptance criterion has at least one approved test.
+
+On confirm, each approved test file's **fingerprint** (a hash, a short code computed from the file's contents) is stored in `locks.json`. If the agent later edits an approved test, the fingerprint no longer matches and the tool detects it.
+
+## The loop
+
+The loop lives in the tool's own code (`packages/cli/src/loop.ts`) and runs as a normal Node process when the user runs `specs-core run`. It is **not** in Claude Code, not in the consumer's repo, and not in a prompt. Anything in a prompt is a request the agent can ignore. Code is enforced.
+
+```ts
+for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
+  await runAgent(spec, lastFailures);                 // run `claude -p` as a child process
+  if (locksBroken()) { revert(); continue; }          // approved tests edited?
+  if (boundariesBroken(spec)) { revert(); continue; } // forbidden files touched?
+  const result = await runTests(spec.id);             // filtered test command
+  if (result.allPassed) break;
+  lastFailures = result.failures;                     // real failures go into the next attempt
+}
+await runFullSuite();                                 // one regression check
+writeResult(spec);                                    // append the Result section
+```
+
+`claude -p` is Claude Code's headless mode: it runs non-interactively, does the work, and exits. A **child process** is a program the tool starts and waits for.
+
+## Preflight
+
+Before every run, the tool checks its assumptions and stops with a clear message naming anything missing:
+
+1. The project is a git repository (needed for commits, diffs and boundary checks).
+2. Claude Code is installed and logged in (`claude` is on the PATH, the list of folders the shell searches for commands).
+3. Node.js is installed.
+4. The working tree is clean (no uncommitted changes), so the agent's changes can be told apart from the user's.
+5. Dependencies are installed. If not, the tool runs the project's install command itself and only stops if that fails.
+6. For permanent tests: the app's test runner can filter tests by name.
+
+## Repo layout
+
+```
+specs-core/
+├── DESIGN.md
+├── packages/
+│   └── cli/          ← the tool (TypeScript, Node)
+└── playground/       ← a small JS app with Vitest, used to test the tool
+    ├── src/
+    ├── tests/
+    ├── CLAUDE.md
+    └── specs-core/
+```
+
+The playground is a sibling package in the same repo (a monorepo), so every change to the tool can be tried on it immediately without publishing.
+
+## Milestones
+
+1. **Preflight + `init`.** Create `specs-core/config.json` with an auto-detected test command, and run the preflight checks.
+2. **`run` loop.** Using hand-written tests, prove the deterministic loop: call Claude Code, run filtered tests, enforce locks and boundaries, retry, stop.
+3. **Write-back.** Append the Result and Summary sections to the spec.
+4. **Test writing + approval checklist.** The agent writes tests from the spec, and the user approves them in the terminal.
+
+Test writing comes last on purpose. The loop is the heart of the paradigm and can be proven first with hand-written tests.
+
+## Open questions
+
+- **Loop details.** What "revert" means after a failed check, what the agent sees on each retry, and how failures are summarized for it.
+- **Home for temporary tests before approval.** They need to be visible for approval before the loop runs. One option is `specs-core/tests/<spec-id>/`, deleted once the spec is done.
+- **`CLAUDE.md` integration (parked).** The tool may write its own instructions into `CLAUDE.md`, only inside a clearly marked block (e.g. between `<!-- specs-core:start -->` and `<!-- specs-core:end -->`), so it never touches what the user wrote.
+- **Other front ends (later).** A VS Code panel or web view for approval, as thin wrappers around the same CLI.
