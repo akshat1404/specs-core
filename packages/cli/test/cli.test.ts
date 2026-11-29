@@ -19,8 +19,8 @@ describe("specs-core CLI (built)", () => {
     }
   });
 
-  it.each(["init", "run"])("%s prints 'not implemented yet' and exits 0", (cmd) => {
-    const { code, stdout } = runCli(cmd);
+  it("run prints 'not implemented yet' and exits 0", () => {
+    const { code, stdout } = runCli("run");
     expect(code).toBe(0);
     expect(stdout).toContain("not implemented yet");
   });

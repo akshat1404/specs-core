@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { initProject } from "../core/index.js";
 
 const USAGE = `Usage: specs-core <command>
 
@@ -8,6 +9,20 @@ Commands:
 
 Options:
   -h, --help    Show this help`;
+
+function runInit(cwd: string): number {
+  const result = initProject(cwd);
+  if (result.status === "already-initialized") {
+    console.log("specs-core/ already exists here. Nothing was changed.");
+    return 0;
+  }
+  for (const path of result.created) {
+    console.log(path);
+  }
+  console.log("specs-core bootstrapped!");
+  console.log("Write your first spec in specs-core/specs/, e.g. specs-core/specs/0001-my-feature.md");
+  return 0;
+}
 
 function main(argv: string[]): number {
   const command = argv[0];
@@ -19,6 +34,7 @@ function main(argv: string[]): number {
       console.log(USAGE);
       return 0;
     case "init":
+      return runInit(process.cwd());
     case "run":
       console.log("not implemented yet");
       return 0;
