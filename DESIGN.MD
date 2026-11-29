@@ -191,19 +191,38 @@ Before every run, the tool checks its assumptions and stops with a clear message
 
 ## Repo layout
 
+There are two separate git repositories, each with its own history and CI.
+
+### specs-core (the tool)
+
+`github.com/akshat1404/specs-core`, managed with pnpm workspaces.
+
 ```
 specs-core/
 ├── DESIGN.md
-├── packages/
-│   └── cli/          ← the tool (TypeScript, Node)
-└── playground/       ← a small JS app with Vitest, used to test the tool
-    ├── src/
-    ├── tests/
-    ├── CLAUDE.md
-    └── specs-core/
+├── README.md
+├── package.json              ← root: pnpm workspace, shared scripts
+├── pnpm-workspace.yaml
+├── .gitignore                ← ignores specs-core-playground/
+└── packages/
+    └── cli/                  ← published to npm as `specs-core`
+        ├── package.json      ← "bin": { "specs-core": ... }
+        ├── src/
+        │   ├── cli/          ← terminal layer: commands, prompts, printing
+        │   └── core/         ← the logic: loop, agent, tests, spec, git, locks, preflight
+        └── test/             ← the tool's own tests
 ```
 
-The playground is a sibling package in the same repo (a monorepo), so every change to the tool can be tried on it immediately without publishing.
+**`core/` never prints or prompts.** It takes inputs and returns results. `cli/` is the thin layer that talks to the terminal. This keeps the loop reusable by other front ends later (a VS Code panel, a GitHub Action) without changes. It stays one package until a second consumer actually exists.
+
+### specs-core-playground (the test app)
+
+`github.com/akshat1404/specs-core-playground`: a React app (Vite, React, TypeScript, Vitest, React Testing Library) used as a realistic consumer for trying the tool. It has its own CI, which runs its tests and build.
+
+- **On disk**, it is cloned inside the `specs-core` folder and listed in specs-core's `.gitignore`, so neither repo's history contains the other.
+- **It is not part of the pnpm workspace.** The local CLI is linked into it with `pnpm link`, so the playground uses whatever version of the tool is checked out.
+- **Each experiment runs on its own branch** (e.g. `spec/0001-xyz`), never on `main`. `main` stays at a known-good state. Resetting means switching back to `main` and deleting the experiment branch.
+- **Pushing an experiment branch** lets the playground's CI independently confirm that what the loop reported as passing really passes on a clean machine.
 
 ## Milestones
 
