@@ -52,9 +52,9 @@ Specs are numbered Markdown files in `specs-core/specs/`, one per task, kept as 
 ## Goal
 Free-form: what should be true when this is done, and why.
 
-## Acceptance criteria
-- AC1: Cache returns the value stored under a key.
-- AC2: Entries expire after their TTL.
+## Requirements
+- R1: Cached values can be read back.
+- R2: Old entries expire.
 
 ## Boundaries
 - May change: src/cache/
@@ -64,10 +64,20 @@ Free-form: what should be true when this is done, and why.
 Free-form: things the agent should not attempt.
 ```
 
-- **Acceptance criteria (fixed, required).** An acceptance criterion is one specific, checkable statement of what "done" means. Each has an ID (AC1, AC2, ...) that tests and results refer back to.
+- **Requirements (fixed, required).** Each requirement is one short statement of intent, in plain language, the way a user would naturally say it: "running it twice is safe", not "exits with code 0 and leaves config.json byte-identical". Each has an ID (R1, R2, ...) that tests and results refer back to.
 - **Boundaries (fixed, optional).** If present, the tool enforces them with a git check after every attempt. If absent, there's no file restriction.
 - **Goal, Out of scope and any other notes (free-form).** These are for the agent and for humans.
 - **Test mode (optional).** A spec can declare `tests: temporary` at the top. The default is permanent (see Tests).
+
+### Where precision comes from
+
+Users write requirements as intent, because writing precise, testable criteria is harder than writing a prompt, and nobody would use a tool that demands it. Precision is added in the test-writing phase instead:
+
+1. **The agent turns each requirement into concrete tests**, each with a one-line plain-English description, e.g. R2 "old entries expire" becomes "an entry is gone after its TTL passes".
+2. **When a requirement is too vague to test, the agent asks a clarifying question** instead of guessing.
+3. **The user approves the tests** in the checklist. Reading and ticking a concrete description is much easier than writing one.
+
+**The approved tests are the precise contract, not the requirements.**
 
 ### Which spec runs
 
@@ -81,7 +91,7 @@ Two sections are appended to the spec, kept visibly separate:
 ## Result (written by the tool, verified)
 - Commits: a3fcace, 385ab20
 - Files changed: src/cache/store.ts, src/cache/expiry.ts
-- AC1 ✅  AC2 ❌ (attempt limit reached)
+- R1 ✅  R2 ❌ (attempt limit reached)
 - Full suite: passed
 
 ## Summary (written by the agent)
@@ -114,7 +124,7 @@ Task-specific settings, like which files may change, belong in each spec, not he
 
 ### Naming
 
-Every test name carries its spec ID and acceptance criterion, e.g. `0003/AC2: entry is gone after its TTL passes`. This is how the tool maps tests to specs and results to criteria.
+Every test name carries its spec ID and requirement ID, e.g. `0003/R2: entry is gone after its TTL passes`. This is how the tool maps tests to specs and results to requirements.
 
 ### Which tests run
 
@@ -139,23 +149,23 @@ Tests are written by the agent from the spec, then approved by the user before a
 ```
 Spec 0003 · new-cache — 5 tests written, all verified failing
 
-AC1  Cache returns stored value
+R1  Cached values can be read back
   [x] returns the value saved under a key
   [x] returns undefined for an unknown key
-AC2  Entries expire
+R2  Old entries expire
   [x] entry is gone after its TTL passes
   [ ] entry survives exactly at the TTL boundary
-AC3  Max size
+R3  Cache has a size limit
   [x] oldest entry is evicted when full
 
 ↑↓ move · space toggle · v view code · enter confirm
 ```
 
 - Each test shows a one-line plain-English description. Code is only shown on request.
-- Tests are grouped by acceptance criterion.
+- Tests are grouped by requirement.
 - Only tests verified to **fail before implementation** are offered. A test that already passes proves nothing, so it's flagged instead.
 - Unticking a test means "rewrite it", with an optional one-line reason.
-- The loop won't start until every acceptance criterion has at least one approved test.
+- The loop won't start until every requirement has at least one approved test.
 
 On confirm, each approved test file's **fingerprint** (a hash, a short code computed from the file's contents) is stored in `locks.json`. If the agent later edits an approved test, the fingerprint no longer matches and the tool detects it.
 
