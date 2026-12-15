@@ -8,6 +8,7 @@
 - `packages/cli/src/core/` holds all logic and never prints, prompts or exits the process. It takes inputs and returns results.
 - `packages/cli/src/cli/` is the thin terminal layer: it parses commands, calls `core/`, prints, and sets the exit code.
 - Every behaviour gets a test. Tests that touch the file system use a fresh temporary directory and clean it up.
+- Tests never call the real Claude Code, the network, or anything that needs a login. Any external command the tool runs (the agent, the test runner) must be configurable, so tests can swap in a small fake script with predictable behaviour.
 - No new dependencies without asking first.
 
 ## Working on a spec
