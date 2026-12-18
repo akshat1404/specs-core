@@ -20,9 +20,9 @@ Name every test with the spec ID, the IDs of the requirements it tests, and its 
 - `{{SPEC_ID}}/R1: returns the value saved under a key` tests one requirement.
 - `{{SPEC_ID}}/R1,R2: a saved value can be read until it expires` tests several requirements together.
 Use only requirement IDs that appear in the spec.
-Put each test in its own new file, whose name ends in `.test.ts`, `.test.js`, `.spec.ts` or a similar test extension used by the project. A file holds exactly one test and nothing else that the review should see.
-Place the files where the project keeps its tests, so the project's own test runner picks them up.
-Do not edit existing files.
+Place each test where this project's conventions say it belongs, so the project's own test runner picks it up. Test files are named like `*.test.ts`, `*.test.js`, `*.spec.ts` or a similar test extension used by the project.
+A file may hold several tests, and you may add tests to an existing test file.
+Do not change or remove any test that is already there.
 The tests must fail now, because the feature does not exist yet. Do not add code that makes them pass.
 
 ## Tests already approved
