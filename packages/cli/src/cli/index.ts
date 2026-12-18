@@ -1,10 +1,21 @@
 #!/usr/bin/env node
-import { initProject, runSpec, specIdFromPath, type RunEvent } from "../core/index.js";
+import { createInterface } from "node:readline";
+import {
+  applyDecisions,
+  initProject,
+  prepareTests,
+  runSpec,
+  specIdFromPath,
+  type CandidateTest,
+  type Requirement,
+  type RunEvent,
+} from "../core/index.js";
 
 const USAGE = `Usage: specs-core <command>
 
 Commands:
   init               Set up specs-core in the current project
+  tests <spec-file>  Have the agent write the spec's tests, then approve them
   run <spec-file>    Run the loop until the spec's tests pass
 
 Options:
@@ -76,6 +87,116 @@ function plural(attempts: number): string {
   return attempts === 1 ? "1 attempt" : `${attempts} attempts`;
 }
 
+const TESTS_USAGE = "Usage: specs-core tests <spec-file>";
+
+function describeMissing(missing: string[], requirements: Requirement[]): string {
+  const text = new Map(requirements.map((r) => [r.id, r.text]));
+  return `Missing tests for: ${missing.map((id) => `${id} (${text.get(id)})`).join(", ")}`;
+}
+
+/** Reads answers one line at a time from stdin. Returns undefined once stdin ends. */
+function lineReader(): { next(): Promise<string | undefined>; close(): void } {
+  const rl = createInterface({ input: process.stdin });
+  const lines = rl[Symbol.asyncIterator]();
+  return {
+    next: async () => {
+      const result = await lines.next();
+      return result.done ? undefined : result.value;
+    },
+    close: () => rl.close(),
+  };
+}
+
+/** Show each test and ask for a decision. Returns the approved files. Unanswered tests count as rejected. */
+async function reviewTests(candidates: CandidateTest[], requirements: Requirement[]): Promise<string[]> {
+  const text = new Map(requirements.map((r) => [r.id, r.text]));
+  const reader = lineReader();
+  const approved: string[] = [];
+  try {
+    for (const [index, test] of candidates.entries()) {
+      console.log("");
+      console.log(`Test ${index + 1}/${candidates.length} · tests ${test.requirements.join(", ")}`);
+      console.log(`  ${test.name}`);
+      for (const id of test.requirements) console.log(`  ${id}: ${text.get(id)}`);
+      console.log(`  File: ${test.file}`);
+      for (;;) {
+        process.stdout.write("Approve? [y/n] ");
+        const answer = await reader.next();
+        if (answer === undefined) {
+          console.log("");
+          console.log("No more answers: the remaining tests count as rejected.");
+          return approved;
+        }
+        const normalized = answer.trim().toLowerCase();
+        if (normalized === "y" || normalized === "yes") {
+          approved.push(test.file);
+          break;
+        }
+        if (normalized === "n" || normalized === "no") break;
+        console.log(`Please answer "y" or "n".`);
+      }
+    }
+    return approved;
+  } finally {
+    reader.close();
+  }
+}
+
+async function runTests(cwd: string, specPath: string | undefined): Promise<number> {
+  if (specPath === undefined) {
+    console.error(TESTS_USAGE);
+    return 1;
+  }
+  try {
+    const specId = specIdFromPath(specPath);
+    const prepared = await prepareTests({
+      cwd,
+      specPath,
+      onEvent: (event) => {
+        switch (event.type) {
+          case "agent-start":
+            console.log(`Spec ${specId}: asking the agent to write tests...`);
+            break;
+          case "agent-done":
+            console.log(`Agent finished (exit code ${event.exitCode}).`);
+            break;
+          case "check-start":
+            console.log(`Checking that each of ${event.count} tests fails before the feature exists...`);
+            break;
+        }
+      },
+    });
+    for (const test of prepared.alreadyPassing) {
+      console.log(`Already passes, so it proves nothing and was removed: ${test.name} (${test.file})`);
+    }
+    for (const problem of prepared.problems) {
+      const action = problem.removed ? "The file was removed." : "The file was left as it is.";
+      console.log(`Not offered: ${problem.file}: ${problem.reason} ${action}`);
+    }
+    if (prepared.missing.length > 0) console.log(describeMissing(prepared.missing, prepared.requirements));
+
+    const count = prepared.candidates.length;
+    console.log(count === 1 ? "1 test to review." : `${count} tests to review.`);
+    const approvedFiles = count > 0 ? await reviewTests(prepared.candidates, prepared.requirements) : [];
+    const result = applyDecisions({ cwd, prepared, approvedFiles });
+
+    console.log("");
+    console.log(
+      `Approved ${result.approved.length}, rejected ${result.rejected.length}. Approved tests are recorded in specs-core/locks.json.`,
+    );
+    if (result.missing.length > 0) {
+      console.log(describeMissing(result.missing, prepared.requirements));
+      console.log(`Run "specs-core tests ${specPath}" again to add tests for them.`);
+      return 1;
+    }
+    console.log("Every requirement has an approved test.");
+    return 0;
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
 
@@ -87,6 +208,8 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "init":
       return runInit(process.cwd());
+    case "tests":
+      return runTests(process.cwd(), argv[1]);
     case "run":
       return runRun(process.cwd(), argv[1]);
     default:
