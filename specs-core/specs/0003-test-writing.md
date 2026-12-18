@@ -30,3 +30,14 @@
 - Running `tests` automatically from `run`. They stay separate commands for now.
 - Rewriting rejected tests automatically. The user runs `specs-core tests` again instead.
 - Temporary tests. Tests are written into the project's own test suite.
+## Result
+- Commits: 87ac40a, f93d42f, 00f3afe
+- Files changed: packages/cli/src/core/tests.ts, packages/cli/src/core/loop.ts, packages/cli/src/core/index.ts, packages/cli/src/prompts/write-tests.md, packages/cli/src/cli/index.ts, packages/cli/package.json, packages/cli/test/tests.test.ts, packages/cli/test/tests.cli.test.ts, packages/cli/test/helpers/fakeTestsProject.ts, packages/cli/test/cli.test.ts
+- R1 ✅  R2 ✅  R3 ✅  R4 ✅  R5 ✅  R6 ✅  R7 ✅
+- Full suite: passed (55/55)
+
+## Summary
+Added `specs-core tests <spec-file>`. `prepareTests` in `core/tests.ts` reads the spec's requirements, renders the agent's instructions from `src/prompts/write-tests.md` (spec text, CLAUDE.md, already approved tests), and runs the configured `agentCommand`. It then scans test files (`*.test.*` / `*.spec.*`) for names like `0003/R1: ...` or `0003/R1,R4: ...`. A test is offered only if it sits alone in a file the agent created, names only requirements the spec has, and fails when run on its own (`testCommand` with `{filter}` set to the regex-escaped full name). Tests that break a rule or already pass are reported, and their new files deleted. Files that existed before the run are never deleted. `applyDecisions` records approved test files in `specs-core/locks.json` (spec, test name, requirements, sha256 of the file) and deletes rejected ones. Missing requirements are reported both before and after review; the command exits 1 if any remain.
+The approval step uses `node:readline` with y/n per test, so no dependency was added. Answers that are not y/n are asked again; tests left unanswered when stdin ends count as rejected.
+Design choices not in the spec: one test per file, so a single test can be removed and fingerprinted without editing source; multi-requirement tests use comma-separated IDs (`R1,R2`). The prompt lives in `src/prompts/` to stay inside the Boundaries, and `build` copies it to `dist/prompts/`.
+Workarounds: none.
