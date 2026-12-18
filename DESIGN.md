@@ -148,7 +148,7 @@ Every test name carries its spec ID and requirement ID, e.g. `0003/R2: entry is 
 
 - **Instructions** sent to Claude Code live in their own file, `packages/cli/src/prompts/write-tests.md`, separate from the code, so they can be improved without touching logic.
 - **Tests go wherever the project's conventions say**, several per file if that's natural. specs-core doesn't dictate a file layout.
-- **Checks before showing anything:** every requirement must have at least one test, a test may only name requirements the spec has, and each test must **fail before implementation**. A test that already passes proves nothing, so it's reported and its file deleted.
+- **Checks before showing anything:** every requirement must have at least one test, a test may only name requirements the spec has, and each test must **fail before implementation**. A test that already passes proves nothing, so it's reported and removed the same way as a rejected test.
 - **Approval is a y/n question per test.** Each test is shown with its description and the requirement(s) it covers. An interactive checkbox list may replace this later.
 - **Rejected tests are removed by Claude Code, and verified by specs-core.** specs-core asks the agent to delete them, then confirms none of their names match any test anymore. If a rejection leaves a requirement with no test, the tool says so, and the user runs `specs-core tests` again.
 
