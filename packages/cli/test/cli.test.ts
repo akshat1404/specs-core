@@ -33,6 +33,12 @@ describe("specs-core CLI (built)", () => {
     expect(stdout).toContain("run");
   });
 
+  it("0003/R7: --help lists the tests command", () => {
+    const { code, stdout } = runCli("--help");
+    expect(code).toBe(0);
+    expect(stdout).toContain("tests <spec-file>");
+  });
+
   it("no command prints usage", () => {
     const { code, stdout } = runCli();
     expect(code).toBe(0);
