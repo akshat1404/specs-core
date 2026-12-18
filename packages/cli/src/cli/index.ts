@@ -7,6 +7,7 @@ import {
   runSpec,
   specIdFromPath,
   type CandidateTest,
+  type RemovalResult,
   type Requirement,
   type RunEvent,
 } from "../core/index.js";
@@ -107,7 +108,7 @@ function lineReader(): { next(): Promise<string | undefined>; close(): void } {
   };
 }
 
-/** Show each test and ask for a decision. Returns the approved files. Unanswered tests count as rejected. */
+/** Show each test and ask for a decision. Returns the approved test names. Unanswered tests count as rejected. */
 async function reviewTests(candidates: CandidateTest[], requirements: Requirement[]): Promise<string[]> {
   const text = new Map(requirements.map((r) => [r.id, r.text]));
   const reader = lineReader();
@@ -129,7 +130,7 @@ async function reviewTests(candidates: CandidateTest[], requirements: Requiremen
         }
         const normalized = answer.trim().toLowerCase();
         if (normalized === "y" || normalized === "yes") {
-          approved.push(test.file);
+          approved.push(test.name);
           break;
         }
         if (normalized === "n" || normalized === "no") break;
@@ -139,6 +140,16 @@ async function reviewTests(candidates: CandidateTest[], requirements: Requiremen
     return approved;
   } finally {
     reader.close();
+  }
+}
+
+/** Report what the agent's removal left behind or what specs-core had to put back. */
+function printRemoval(removal: RemovalResult): void {
+  for (const file of removal.restored) {
+    console.log(`Put back ${file}: the agent changed or removed tests it was not asked to remove.`);
+  }
+  for (const test of removal.stillPresent) {
+    console.log(`Still there after removal: ${test.name} (${test.file})`);
   }
 }
 
@@ -163,34 +174,51 @@ async function runTests(cwd: string, specPath: string | undefined): Promise<numb
           case "check-start":
             console.log(`Checking that each of ${event.count} tests fails before the feature exists...`);
             break;
+          case "remove-start":
+            console.log(`Asking the agent to remove ${event.count === 1 ? "1 test" : `${event.count} tests`} that cannot be offered...`);
+            break;
         }
       },
     });
+    const leftBehind = new Set(prepared.stillPresent.map((t) => t.name));
     for (const test of prepared.alreadyPassing) {
-      console.log(`Already passes, so it proves nothing and was removed: ${test.name} (${test.file})`);
+      const action = leftBehind.has(test.name) ? "" : " and was removed";
+      console.log(`Already passes, so it proves nothing${action}: ${test.name} (${test.file})`);
     }
     for (const problem of prepared.problems) {
-      const action = problem.removed ? "The file was removed." : "The file was left as it is.";
-      console.log(`Not offered: ${problem.file}: ${problem.reason} ${action}`);
+      console.log(`Not offered: ${problem.name} (${problem.file}): ${problem.reason}`);
     }
+    printRemoval(prepared);
     if (prepared.missing.length > 0) console.log(describeMissing(prepared.missing, prepared.requirements));
 
     const count = prepared.candidates.length;
     console.log(count === 1 ? "1 test to review." : `${count} tests to review.`);
-    const approvedFiles = count > 0 ? await reviewTests(prepared.candidates, prepared.requirements) : [];
-    const result = applyDecisions({ cwd, prepared, approvedFiles });
+    const approvedTests = count > 0 ? await reviewTests(prepared.candidates, prepared.requirements) : [];
+    const rejectedCount = count - approvedTests.length;
+    if (rejectedCount > 0) {
+      console.log("");
+      console.log(`Asking the agent to remove ${rejectedCount === 1 ? "1 rejected test" : `${rejectedCount} rejected tests`}...`);
+    }
+    const result = await applyDecisions({ cwd, prepared, approvedTests });
+    printRemoval(result);
 
     console.log("");
     console.log(
       `Approved ${result.approved.length}, rejected ${result.rejected.length}. Approved tests are recorded in specs-core/locks.json.`,
     );
+    let exitCode = 0;
     if (result.missing.length > 0) {
       console.log(describeMissing(result.missing, prepared.requirements));
       console.log(`Run "specs-core tests ${specPath}" again to add tests for them.`);
-      return 1;
+      exitCode = 1;
+    } else {
+      console.log("Every requirement has an approved test.");
     }
-    console.log("Every requirement has an approved test.");
-    return 0;
+    if (prepared.stillPresent.length > 0 || result.stillPresent.length > 0) {
+      console.log("Some tests that were not approved are still in the project. Remove them by hand.");
+      exitCode = 1;
+    }
+    return exitCode;
   } catch (error) {
     console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
