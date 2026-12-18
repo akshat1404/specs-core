@@ -25,6 +25,11 @@ function runCli(cwd: string, input: string, ...args: string[]) {
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** Names of the tests recorded in locks.json for spec 0005. */
+function lockedTests(p: FakeTestsProject): string[] {
+  return ((p.locks()?.["0005"] ?? []) as { test: string }[]).map((e) => e.test);
+}
+
 function lines(text: string): string[] {
   return text.split(/\r?\n/).filter((l) => l.length > 0);
 }
@@ -110,7 +115,7 @@ describe("specs-core tests (built CLI)", { timeout: 30_000 }, () => {
 
     expect(code).toBe(0);
     expect(p.exists("test/r1.test.ts")).toBe(false);
-    expect(Object.keys(p.locks() ?? {}).sort()).toEqual(["test/r12.test.ts", "test/r3.test.ts"]);
+    expect(lockedTests(p)).toEqual([T12, T3]);
     expect(stdout).toContain("Approved 2, rejected 1. Approved tests are recorded in specs-core/locks.json.");
     expect(stdout).toContain("Every requirement has an approved test.");
   });
@@ -142,7 +147,7 @@ describe("specs-core tests (built CLI)", { timeout: 30_000 }, () => {
     const { stdout } = runCli(p.dir, "maybe\ny\n", SPEC);
 
     expect(stdout).toContain('Please answer "y" or "n".');
-    expect(Object.keys(p.locks() ?? {})).toEqual(["test/r1.test.ts"]);
+    expect(lockedTests(p)).toEqual([T1]);
     expect(p.exists("test/r2.test.ts")).toBe(false);
   });
 
@@ -154,5 +159,59 @@ describe("specs-core tests (built CLI)", { timeout: 30_000 }, () => {
     expect(code).toBe(1);
     expect(stderr).toContain("Usage: specs-core tests <spec-file>");
     expect(p.agentCalls()).toBe(0);
+  });
+
+  it("0004/R1: several tests in one file are each shown with that file and decided one by one", () => {
+    const p = project({ plan: [{ path: "test/cache.test.ts", content: testFile(T1, T2, T3) }] });
+
+    const { code, stdout } = runCli(p.dir, "y\nn\ny\n", SPEC);
+
+    expect(lines(stdout).filter((l) => l === "  File: test/cache.test.ts")).toHaveLength(3);
+    expect(lockedTests(p)).toEqual([T1, T3]);
+    expect(p.read("test/cache.test.ts")).toBe(testFile(T1, T3));
+    expect(stdout).toContain("Approved 2, rejected 1.");
+    expect(code).toBe(1);
+  });
+
+  it("0004/R2: names each rejected test still there after the agent's removal, and exits 1", () => {
+    const p = project({
+      plan: [
+        { path: "test/cache.test.ts", content: testFile(T1, T2) },
+        { path: "test/limit.test.ts", content: testFile(T3) },
+      ],
+      laterPlans: { 2: [] },
+    });
+
+    const { code, stdout } = runCli(p.dir, "y\nn\ny\n", SPEC);
+
+    expect(lines(stdout)).toContain(`Still there after removal: ${T2} (test/cache.test.ts)`);
+    expect(code).toBe(1);
+  });
+
+  it("0004/R2: names an already-passing test the agent did not remove", () => {
+    const p = project({
+      plan: [{ path: "test/cache.test.ts", content: testFile(T1, T2, T3) }],
+      passing: [T2],
+      laterPlans: { 2: [] },
+    });
+
+    const { stdout } = runCli(p.dir, "y\ny\n", SPEC);
+
+    expect(lines(stdout)).toContain(`Still there after removal: ${T2} (test/cache.test.ts)`);
+  });
+
+  it("0004/R3: says which files were put back because the agent changed tests it was not asked to remove", () => {
+    const p = project({
+      plan: [{ path: "test/cache.test.ts", content: testFile(T1, T2, T3) }],
+      laterPlans: { 2: [{ path: "test/cache.test.ts", delete: true }] },
+    });
+
+    const { code, stdout } = runCli(p.dir, "y\nn\ny\n", SPEC);
+
+    expect(lines(stdout)).toContain(
+      "Put back test/cache.test.ts: the agent changed or removed tests it was not asked to remove.",
+    );
+    expect(p.read("test/cache.test.ts")).toBe(testFile(T1, T2, T3));
+    expect(code).toBe(1);
   });
 });

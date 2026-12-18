@@ -70,7 +70,7 @@ describe("prepareTests / applyDecisions (core)", { timeout: 30_000 }, () => {
     const p = project({
       existing: [{ path: "test/old-r2.test.ts", content: testFile(T2) }],
       locks: {
-        "test/old-r2.test.ts": { spec: "0005", test: T2, requirements: ["R2"], sha256: sha256(testFile(T2)) },
+        "0005": [{ test: T2, requirements: ["R2"], file: "test/old-r2.test.ts", sha256: sha256(testFile(T2)) }],
       },
       plan: [
         { path: "test/r1.test.ts", content: testFile(T1) },
@@ -202,24 +202,7 @@ describe("prepareTests / applyDecisions (core)", { timeout: 30_000 }, () => {
     expect(prepared.candidates.map((t) => t.name)).toEqual([T1]);
     expect(p.exists("test/r9.test.ts")).toBe(false);
     expect(prepared.problems).toEqual([
-      { file: "test/r9.test.ts", reason: expect.stringContaining("R9"), removed: true },
-    ]);
-  });
-
-  it("0003/R5: a new file holding more than one test of the spec is not shown and is removed", async () => {
-    const p = project({
-      plan: [
-        { path: "test/r1.test.ts", content: testFile(T1) },
-        { path: "test/two.test.ts", content: testFile(T2, T3) },
-      ],
-    });
-
-    const prepared = await prepare(p);
-
-    expect(prepared.candidates.map((t) => t.name)).toEqual([T1]);
-    expect(p.exists("test/two.test.ts")).toBe(false);
-    expect(prepared.problems).toEqual([
-      { file: "test/two.test.ts", reason: expect.stringContaining("one test"), removed: true },
+      { name: "0005/R9: something invented", file: "test/r9.test.ts", reason: expect.stringContaining("R9") },
     ]);
   });
 
@@ -280,14 +263,16 @@ describe("prepareTests / applyDecisions (core)", { timeout: 30_000 }, () => {
     });
     const prepared = await prepare(p);
 
-    const result = applyDecisions({ cwd: p.dir, prepared, approvedFiles: ["test/r1.test.ts", "test/r12.test.ts"] });
+    const result = await applyDecisions({ cwd: p.dir, prepared, approvedTests: [T1, T12] });
 
     expect(result.approved.map((t) => t.name).sort()).toEqual([T1, T12].sort());
     expect(result.rejected).toEqual([]);
     expect(p.exists("test/r1.test.ts")).toBe(true);
     expect(p.locks()).toEqual({
-      "test/r1.test.ts": { spec: "0005", test: T1, requirements: ["R1"], sha256: sha256(testFile(T1)) },
-      "test/r12.test.ts": { spec: "0005", test: T12, requirements: ["R1", "R2"], sha256: sha256(testFile(T12)) },
+      "0005": [
+        { test: T1, requirements: ["R1"], file: "test/r1.test.ts", sha256: sha256(testFile(T1)) },
+        { test: T12, requirements: ["R1", "R2"], file: "test/r12.test.ts", sha256: sha256(testFile(T12)) },
+      ],
     });
   });
 
@@ -300,11 +285,11 @@ describe("prepareTests / applyDecisions (core)", { timeout: 30_000 }, () => {
     });
     const prepared = await prepare(p);
 
-    const result = applyDecisions({ cwd: p.dir, prepared, approvedFiles: ["test/r1.test.ts"] });
+    const result = await applyDecisions({ cwd: p.dir, prepared, approvedTests: [T1] });
 
     expect(result.rejected.map((t) => t.name)).toEqual([T2]);
     expect(p.exists("test/r2.test.ts")).toBe(false);
-    expect(Object.keys(p.locks() ?? {})).toEqual(["test/r1.test.ts"]);
+    expect((p.locks()?.["0005"] as { test: string }[]).map((e) => e.test)).toEqual([T1]);
   });
 
   it("0003/R7: a rejection that leaves a requirement with no tests is reported", async () => {
@@ -319,46 +304,22 @@ describe("prepareTests / applyDecisions (core)", { timeout: 30_000 }, () => {
     const prepared = await prepare(p);
     expect(prepared.missing).toEqual([]);
 
-    const result = applyDecisions({
-      cwd: p.dir,
-      prepared,
-      approvedFiles: ["test/r1.test.ts", "test/r3.test.ts"],
-    });
+    const result = await applyDecisions({ cwd: p.dir, prepared, approvedTests: [T1, T3] });
 
     expect(result.missing).toEqual(["R2"]);
   });
 
   it("0003/R7: earlier entries in locks.json are kept", async () => {
-    const oldLock = { spec: "0004", test: "0004/R1: older", requirements: ["R1"], sha256: "abc" };
+    const oldLock = { test: "0004/R1: older", requirements: ["R1"], file: "test/older.test.ts", sha256: "abc" };
     const p = project({
-      locks: { "test/older.test.ts": oldLock },
+      locks: { "0004": [oldLock] },
       plan: [{ path: "test/r1.test.ts", content: testFile(T1) }],
     });
     const prepared = await prepare(p);
 
-    applyDecisions({ cwd: p.dir, prepared, approvedFiles: ["test/r1.test.ts"] });
+    await applyDecisions({ cwd: p.dir, prepared, approvedTests: [T1] });
 
-    expect(p.locks()?.["test/older.test.ts"]).toEqual(oldLock);
-    expect(Object.keys(p.locks() ?? {}).sort()).toEqual(["test/older.test.ts", "test/r1.test.ts"]);
-  });
-
-  it("0003/R7: a spec test added to a file that existed before is not shown and the file is left untouched", async () => {
-    const before = `import { it } from "vitest";\nit("unrelated", () => {});\n`;
-    const after = before + testFile(T1);
-    const p = project({
-      existing: [{ path: "test/app.test.ts", content: before }],
-      plan: [
-        { path: "test/app.test.ts", content: after },
-        { path: "test/r2.test.ts", content: testFile(T2) },
-      ],
-    });
-
-    const prepared = await prepare(p);
-
-    expect(prepared.candidates.map((t) => t.name)).toEqual([T2]);
-    expect(p.read("test/app.test.ts")).toBe(after);
-    expect(prepared.problems).toEqual([
-      { file: "test/app.test.ts", reason: expect.stringContaining("new file"), removed: false },
-    ]);
+    expect(p.locks()?.["0004"]).toEqual([oldLock]);
+    expect(Object.keys(p.locks() ?? {}).sort()).toEqual(["0004", "0005"]);
   });
 });

@@ -13,19 +13,64 @@ const passing = existsSync("passing.json") ? JSON.parse(readFileSync("passing.js
 process.exit(passing.includes(name) ? 0 : 1);
 `;
 
-// A fake agent. It saves the prompt it receives on stdin, then writes every
-// file listed in agent-plan.json.
-const FAKE_AGENT = `import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+// A fake agent. It saves the prompt it receives on stdin (as prompt.txt, and
+// as prompt-<n>.txt for call n). On call 1 it applies agent-plan.json. On a
+// later call n it applies agent-plan-<n>.json if that exists. Otherwise it acts
+// as a well-behaved remover: in every *.test.ts file it deletes each test in
+// testFile() format whose name appears in the prompt, and deletes a file left
+// with no tests. A plan entry is { path, content } or { path, delete: true }.
+const FAKE_AGENT = `import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 let prompt = "";
 for await (const chunk of process.stdin) prompt += chunk;
 const n = existsSync("agent-calls") ? Number(readFileSync("agent-calls", "utf8")) + 1 : 1;
 writeFileSync("agent-calls", String(n));
 writeFileSync("prompt.txt", prompt);
-const plan = existsSync("agent-plan.json") ? JSON.parse(readFileSync("agent-plan.json", "utf8")) : [];
-for (const file of plan) {
-  mkdirSync(dirname(file.path), { recursive: true });
-  writeFileSync(file.path, file.content);
+writeFileSync("prompt-" + n + ".txt", prompt);
+const planFile = n === 1 ? "agent-plan.json" : "agent-plan-" + n + ".json";
+const NL = String.fromCharCode(10);
+const removeNamed = (content) => {
+  let out = content;
+  let pos = 0;
+  for (;;) {
+    const start = out.indexOf('it("', pos);
+    if (start < 0) return out;
+    const end = out.indexOf('"', start + 4);
+    const name = out.slice(start + 4, end);
+    const block = 'it("' + name + '", () => {' + NL + '  throw new Error("not implemented");' + NL + '});' + NL;
+    if (prompt.includes(name) && out.startsWith(block, start)) {
+      out = out.slice(0, start) + out.slice(start + block.length);
+      pos = start;
+    } else {
+      pos = end;
+    }
+  }
+};
+const walk = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!["node_modules", ".git", "specs-core"].includes(entry.name)) walk(full);
+    } else if (entry.name.endsWith(".test.ts")) {
+      const before = readFileSync(full, "utf8");
+      const after = removeNamed(before);
+      if (after === before) continue;
+      if (after.includes("it(")) writeFileSync(full, after);
+      else rmSync(full);
+    }
+  }
+};
+if (existsSync(planFile)) {
+  for (const file of JSON.parse(readFileSync(planFile, "utf8"))) {
+    if (file.delete) {
+      rmSync(file.path, { force: true });
+    } else {
+      mkdirSync(dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.content);
+    }
+  }
+} else if (n > 1) {
+  walk(".");
 }
 `;
 
@@ -56,15 +101,19 @@ export function testFile(...names: string[]): string {
 
 export interface PlannedFile {
   path: string;
-  content: string;
+  /** New content. Ignored when `delete` is true. */
+  content?: string;
+  delete?: boolean;
 }
 
 export interface FakeTestsProjectOptions {
   /** Spec file name inside specs-core/specs/. */
   specName?: string;
   specContent?: string;
-  /** Files the fake agent writes, paths relative to the project. */
+  /** Files the fake agent writes on its first call, paths relative to the project. */
   plan?: PlannedFile[];
+  /** Plans for later agent calls, keyed by call number (2, 3, ...). A later call without a plan removes the tests named in its prompt. */
+  laterPlans?: Record<number, PlannedFile[]>;
   /** Test names the fake runner reports as passing. */
   passing?: string[];
   /** Contents of CLAUDE.md. Omit for no CLAUDE.md. */
@@ -79,7 +128,8 @@ export interface FakeTestsProject {
   dir: string;
   specPath: string;
   agentCalls(): number;
-  prompt(): string;
+  /** The prompt of the last agent call, or of call `n` when given. */
+  prompt(n?: number): string;
   testFilters(): string[];
   exists(path: string): boolean;
   read(path: string): string;
@@ -103,11 +153,14 @@ export function makeFakeTestsProject(opts: FakeTestsProjectOptions = {}): FakeTe
   writeFileSync(join(dir, "fake-test.mjs"), FAKE_TEST);
   writeFileSync(join(dir, "fake-agent.mjs"), FAKE_AGENT);
   writeFileSync(join(dir, "agent-plan.json"), JSON.stringify(opts.plan ?? []));
+  for (const [call, plan] of Object.entries(opts.laterPlans ?? {})) {
+    writeFileSync(join(dir, `agent-plan-${call}.json`), JSON.stringify(plan));
+  }
   writeFileSync(join(dir, "passing.json"), JSON.stringify(opts.passing ?? []));
   if (opts.claudeMd !== undefined) writeFileSync(join(dir, "CLAUDE.md"), opts.claudeMd);
   for (const file of opts.existing ?? []) {
     mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-    writeFileSync(join(dir, file.path), file.content);
+    writeFileSync(join(dir, file.path), file.content ?? "");
   }
   if (opts.locks !== undefined) {
     writeFileSync(join(dir, "specs-core", "locks.json"), JSON.stringify(opts.locks, null, 2));
@@ -118,7 +171,7 @@ export function makeFakeTestsProject(opts: FakeTestsProjectOptions = {}): FakeTe
     dir,
     specPath,
     agentCalls: () => (existsSync(path("agent-calls")) ? Number(readFileSync(path("agent-calls"), "utf8")) : 0),
-    prompt: () => readFileSync(path("prompt.txt"), "utf8"),
+    prompt: (n?: number) => readFileSync(path(n === undefined ? "prompt.txt" : `prompt-${n}.txt`), "utf8"),
     testFilters: () =>
       existsSync(path("test-filters.log"))
         ? readFileSync(path("test-filters.log"), "utf8").split("\n").filter((l) => l.length > 0)
