@@ -33,7 +33,7 @@ export interface RunResult {
   attempts: number;
 }
 
-interface CommandResult {
+export interface CommandResult {
   exitCode: number;
   output: string;
 }
@@ -89,7 +89,7 @@ export function buildPrompt(specPath: string, specText: string, lastFailure: str
   return prompt;
 }
 
-function runCommand(command: string, cwd: string, stdin?: string): Promise<CommandResult> {
+export function runCommand(command: string, cwd: string, stdin?: string): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, { cwd, shell: true, stdio: ["pipe", "pipe", "pipe"] });
     let output = "";

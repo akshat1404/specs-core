@@ -12,3 +12,20 @@ export {
   type RunEvent,
   type RunResult,
 } from "./loop.js";
+export {
+  prepareTests,
+  applyDecisions,
+  parseRequirements,
+  readLocks,
+  buildTestWritingPrompt,
+  type Requirement,
+  type CandidateTest,
+  type TestProblem,
+  type PreparedTests,
+  type TestsEvent,
+  type PrepareTestsOptions,
+  type LockEntry,
+  type Locks,
+  type ApplyDecisionsOptions,
+  type DecisionsResult,
+} from "./tests.js";
