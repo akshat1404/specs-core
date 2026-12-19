@@ -159,11 +159,12 @@ Each approved test is recorded in `specs-core/locks.json`, grouped by spec, with
 The loop lives in the tool's own code (`packages/cli/src/core/loop.ts`) and runs as a normal Node process when the user runs `specs-core run`. It is **not** in Claude Code, not in the consumer's repo, and not in a prompt. Anything in a prompt is a request the agent can ignore. Code is enforced.
 
 ```ts
+if (locksBroken()) stop();                            // approved tests changed before the run?
 for (let attempt = 1; attempt <= config.maxAttempts; attempt++) {
-  await runAgent(spec, lastFailures);                 // run `claude -p` as a child process
-  if (locksBroken()) { revert(); continue; }          // approved tests edited?
-  if (boundariesBroken(spec)) { revert(); continue; } // forbidden files touched?
-  const result = await runTests(spec.id);             // filtered test command
+  await runAgent(spec, lastFailures);                 // `claude -p`, with edits to locked files denied
+  restoreChangedLocks();                              // put back any approved test the agent changed
+  if (boundariesBroken(spec)) { revert(); continue; } // forbidden files touched? (planned)
+  const result = await runTests(spec.id);             // filtered test command, always on approved tests
   if (result.allPassed) break;
   lastFailures = result.failures;                     // real failures go into the next attempt
 }
@@ -230,7 +231,7 @@ Test writing comes last on purpose. The loop is the heart of the paradigm and ca
 
 ## Open questions
 
-- **Loop details.** What "revert" means after a failed check, what the agent sees on each retry, and how failures are summarized for it.
+- **Loop details.** What "revert" means after a boundary violation, and how failures are summarized for the agent.
 - **Home for temporary tests before approval.** They need to be visible for approval before the loop runs. One option is `specs-core/tests/<spec-id>/`, deleted once the spec is done.
 - **`CLAUDE.md` integration (parked).** The tool may write its own instructions into `CLAUDE.md`, only inside a clearly marked block (e.g. between `<!-- specs-core:start -->` and `<!-- specs-core:end -->`), so it never touches what the user wrote.
 - **Other front ends (later).** A VS Code panel or web view for approval, as thin wrappers around the same CLI.
