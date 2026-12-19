@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runSpec, type RunEvent } from "../src/core/index.js";
+import { commitAll } from "./helpers/git.js";
 import { makeFakeProject, type FakeProject } from "./helpers/fakeProject.js";
 
 const cliPath = fileURLToPath(new URL("../dist/cli/index.js", import.meta.url));
@@ -18,6 +19,7 @@ function project(opts: Parameters<typeof makeFakeProject>[0] = {}): FakeProject 
   const p = makeFakeProject({ locked: { [A]: A_TEXT }, ...opts });
   projects.push(p);
   writeFileSync(join(p.dir, "watch.json"), JSON.stringify([LOCKS, A]));
+  commitAll(p.dir, "Watch locks.json");
   return p;
 }
 

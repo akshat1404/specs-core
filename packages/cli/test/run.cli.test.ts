@@ -59,6 +59,8 @@ describe("specs-core run (built CLI)", { timeout: 30_000 }, () => {
       "Attempt 2/3: running the agent...",
       "Attempt 2/3: agent finished (exit code 0). Running the tests...",
       "Attempt 2/3: tests pass.",
+      expect.stringMatching(/^Committed [0-9a-f]{7,}: 0002-sample: make the tests pass$/),
+      expect.stringMatching(/^Committed [0-9a-f]{7,}: 0002-sample: record the result$/),
       "PASSED: spec 0002 tests pass after 2 attempts.",
     ]);
   });

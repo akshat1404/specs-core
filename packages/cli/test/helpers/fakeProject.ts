@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { initRepo } from "./git.js";
 
 // A fake test runner. It records the filter it was given, then passes only
 // once a `pass` file exists. On failure it prints a marker naming the run.
@@ -123,6 +124,8 @@ export function makeFakeProject(opts: FakeProjectOptions = {}): FakeProject {
     write("specs-core/locks.json", JSON.stringify(locks, null, 2));
     write("watch.json", JSON.stringify(Object.keys(opts.locked)));
   }
+
+  initRepo(dir, ["test-runs", "test-filters.log", "saw-*.json", "agent-calls", "prompt-*.txt", "agent-args-*.json"]);
 
   const readCount = (name: string) =>
     existsSync(join(dir, name)) ? Number(readFileSync(join(dir, name), "utf8")) : 0;

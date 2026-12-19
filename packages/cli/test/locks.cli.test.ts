@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { commitAll } from "./helpers/git.js";
 import { makeFakeProject, type FakeProject } from "./helpers/fakeProject.js";
 
 const cliPath = fileURLToPath(new URL("../dist/cli/index.js", import.meta.url));
@@ -50,6 +51,7 @@ describe("locks during a run (built CLI)", { timeout: 30_000 }, () => {
   it("0005/R5: prints the changed file as an error and exits 1", () => {
     const p = project();
     writeFileSync(join(p.dir, A), "// edited by hand\n");
+    commitAll(p.dir, "Edit an approved test");
 
     const { code, stderr } = runCli(p);
 

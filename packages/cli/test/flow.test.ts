@@ -2,6 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { locateSpec, runFlow, type CandidateTest, type FlowEvent } from "../src/core/index.js";
+import { commitAll } from "./helpers/git.js";
 import { makeFakeFlowProject, T1, T2, type FakeFlowOptions, type FakeFlowProject } from "./helpers/fakeFlowProject.js";
 
 const projects: FakeFlowProject[] = [];
@@ -60,6 +61,7 @@ describe("runFlow", { timeout: 30_000 }, () => {
     const { events } = await flow(project({ passAfter: 2, maxAttempts: 5 }));
 
     const steps = [
+      "Checking for uncommitted changes…",
       "Reading spec…",
       "Gathering requirements…",
       "Writing tests…",
@@ -69,6 +71,7 @@ describe("runFlow", { timeout: 30_000 }, () => {
       "Running the tests before building…",
       "Building: attempt 1/5…",
       "Building: attempt 2/5…",
+      "Committing the code and recording the result…",
     ];
     expect(stepLog(events)).toEqual(steps.flatMap((s) => [`start ${s}`, `done ${s}`]));
   });
@@ -161,7 +164,7 @@ describe("runFlow", { timeout: 30_000 }, () => {
 
     const { events, result } = await flow(p);
 
-    expect(stepLog(events)).toEqual(["start Reading spec…", "failed Reading spec…"]);
+    expect(stepLog(events).slice(-2)).toEqual(["start Reading spec…", "failed Reading spec…"]);
     expect(result).toMatchObject({ status: "failed", failedStep: "Reading spec…" });
     expect(result.message).toContain("0005-sample.md");
   });
@@ -189,6 +192,7 @@ describe("runFlow", { timeout: 30_000 }, () => {
       join(p.dir, "specs-core", "locks.json"),
       JSON.stringify({ "0001": [{ test: "0001/R1: x", requirements: ["R1"], file: "gone.test.ts", sha256: "0" }] }),
     );
+    commitAll(p.dir, "Lock a file that is gone");
 
     const { result } = await flow(p);
 

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { initRepo } from "./git.js";
 
 // A fake test runner for one test at a time. It records the filter it was
 // given, removes regex escaping, and passes only if that test name is listed
@@ -165,6 +166,8 @@ export function makeFakeTestsProject(opts: FakeTestsProjectOptions = {}): FakeTe
   if (opts.locks !== undefined) {
     writeFileSync(join(dir, "specs-core", "locks.json"), JSON.stringify(opts.locks, null, 2));
   }
+
+  initRepo(dir, ["test-filters.log", "agent-calls", "prompt*.txt"]);
 
   const path = (p: string) => join(dir, p);
   return {

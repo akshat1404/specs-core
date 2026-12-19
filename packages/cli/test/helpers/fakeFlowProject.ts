@@ -1,21 +1,24 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { initRepo } from "./git.js";
 
 // A fake test runner. Once a `pass` file exists, everything passes. Before
-// that, only a run of a single test listed in `passing` passes.
+// that, only a run of a single test passes: one listed in `passing`, or one
+// listed in `passingOnceBuilt` after the agent was asked to build.
 const FAKE_TEST = `import { existsSync, readFileSync } from "node:fs";
-const { passing } = JSON.parse(readFileSync("flow.json", "utf8"));
+const { passing, passingOnceBuilt } = JSON.parse(readFileSync("flow.json", "utf8"));
 const name = process.argv[2].replace(/\\\\(.)/g, "$1");
 if (existsSync("pass") || passing.includes(name)) process.exit(0);
+if (existsSync("src/impl.txt") && passingOnceBuilt.includes(name)) process.exit(0);
 console.log("FAIL-MARKER <expected> & missing");
 process.exit(1);
 `;
 
 // A fake agent. It tells from the prompt whether it is asked to write tests,
 // remove tests or build, and logs that. Files are written as planned, removed
-// when a test they hold is named in the prompt, and building creates the
-// `pass` file on build call number `passAfter`.
+// when a test they hold is named in the prompt. Building writes src/impl.txt,
+// and creates the `pass` file on build call number `passAfter`.
 const FAKE_AGENT = `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 let prompt = "";
@@ -32,10 +35,13 @@ if (job === "write") {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'it("' + name + '", () => {});');
   }
+  for (const file of plan.alsoWrites) writeFileSync(file, "helper");
 } else if (job === "remove") {
   for (const [file, name] of Object.entries(plan.tests)) if (prompt.includes(name)) rmSync(file, { force: true });
 } else {
   const builds = readFileSync("agent-jobs.log", "utf8").split("\\n").filter((l) => l === "build").length;
+  mkdirSync("src", { recursive: true });
+  writeFileSync("src/impl.txt", "build " + builds);
   if (builds >= plan.passAfter) writeFileSync("pass", "");
 }
 `;
@@ -57,6 +63,10 @@ export interface FakeFlowOptions {
   tests?: Record<string, string>;
   /** Names of tests that pass before anything is built. */
   passing?: string[];
+  /** Names of tests that pass on their own once the agent was asked to build. */
+  passingOnceBuilt?: string[];
+  /** Other files the agent writes along with the tests. */
+  alsoWrites?: string[];
   /** Build call after which the tests pass. Omit for "never". */
   passAfter?: number;
   maxAttempts?: number;
@@ -93,10 +103,14 @@ export function makeFakeFlowProject(opts: FakeFlowOptions = {}): FakeFlowProject
     JSON.stringify({
       tests: opts.tests ?? { "test/r1.test.ts": T1, "test/r2.test.ts": T2 },
       passing: opts.passing ?? [],
+      passingOnceBuilt: opts.passingOnceBuilt ?? [],
+      alsoWrites: opts.alsoWrites ?? [],
       passAfter: opts.passAfter,
       agentErrors: opts.agentErrors ?? {},
     }),
   );
+
+  initRepo(dir, ["agent-jobs.log"]);
 
   const readIfExists = (path: string) => (existsSync(join(dir, path)) ? readFileSync(join(dir, path), "utf8") : "");
   return {

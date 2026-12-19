@@ -228,4 +228,29 @@ describe("VS Code extension", { timeout: 60_000 }, () => {
 
     expect(second.screen).toContain('class="result passed"');
   });
+
+  it("0008/R7: lists each commit with its ID and message", async () => {
+    const panel = await clickRun(project({ passAfter: 1 }).specPath);
+    await answerAll(panel);
+    await untilResult(panel);
+
+    const listed = [...panel.screen.matchAll(/<li class="commit"><code>([0-9a-f]{7,})<\/code> ([^<]*)<\/li>/g)].map((m) => m[2]);
+    expect(listed).toEqual([
+      "0005-sample: add the approved tests",
+      "0005-sample: make the tests pass",
+      "0005-sample: record the result",
+    ]);
+  });
+
+  it("0008/R1,R7: names the uncommitted files, and shows no commits when none were made", async () => {
+    const p = project({ passAfter: 1 });
+    writeFileSync(join(p.dir, "mine.txt"), "x");
+
+    const panel = await clickRun(p.specPath);
+    await untilResult(panel);
+
+    expect(panel.screen).toContain("Failed at: Checking for uncommitted changes…");
+    expect(panel.screen).toContain("mine.txt");
+    expect(panel.screen).not.toContain("<h2>Commits</h2>");
+  });
 });
