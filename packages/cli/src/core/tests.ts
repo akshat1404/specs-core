@@ -129,8 +129,12 @@ function listFiles(cwd: string): string[] {
   return files;
 }
 
+export function isTestFile(file: string): boolean {
+  return TEST_FILE.test(file);
+}
+
 /** The contents of every test file, keyed by path. */
-function snapshotTestFiles(cwd: string): Map<string, string> {
+export function snapshotTestFiles(cwd: string): Map<string, string> {
   const snapshot = new Map<string, string>();
   for (const file of listFiles(cwd)) {
     if (TEST_FILE.test(file)) snapshot.set(file, readFileSync(join(cwd, file), "utf8"));
@@ -169,6 +173,18 @@ function findAllTests(cwd: string, specId: string): CandidateTest[] {
     for (const test of findTests(readFileSync(join(cwd, file), "utf8"), specId)) all.push({ ...test, file });
   }
   return all;
+}
+
+/**
+ * Put every file holding this spec's tests back to how it was in `before`, or
+ * delete it if it is new. For tests nobody got to approve.
+ */
+export function discardTests(cwd: string, specId: string, before: Map<string, string>): void {
+  for (const file of new Set(findAllTests(cwd, specId).map((t) => t.file))) {
+    const was = before.get(file);
+    if (was === undefined) rmSync(join(cwd, file), { force: true });
+    else if (was !== readFileSync(join(cwd, file), "utf8")) writeFileSync(join(cwd, file), was);
+  }
 }
 
 /** Index just past the `)` that closes the `(` at `open`, skipping strings and comments. */
@@ -291,6 +307,32 @@ async function removeTests(
   return { stillPresent, restored };
 }
 
+/** The test command for one test, by its full name. */
+function singleTestCommand(testCommand: string, name: string): string {
+  return testCommand.replaceAll("{filter}", escapeRegExp(name));
+}
+
+/**
+ * Every test of the spec, found in the project or listed in `known`, and
+ * whether it passes. Each one is run on its own, unless `allPass` says they
+ * were just seen to pass together.
+ */
+export async function runSpecTests(
+  cwd: string,
+  specId: string,
+  known: { name: string; requirements: string[] }[],
+  allPass: boolean,
+): Promise<{ requirements: string[]; passed: boolean }[]> {
+  const { testCommand } = loadConfig(cwd);
+  const tests = new Map([...findAllTests(cwd, specId), ...known].map((t) => [t.name, t.requirements]));
+  const results: { requirements: string[]; passed: boolean }[] = [];
+  for (const [name, requirements] of tests) {
+    const passed = allPass || (await runCommand(singleTestCommand(testCommand, name), cwd)).exitCode === 0;
+    results.push({ requirements, passed });
+  }
+  return results;
+}
+
 /**
  * Ask the agent to write the spec's tests, then check what it wrote: every
  * test must name only requirements the spec has, and fail before the feature
@@ -343,8 +385,7 @@ export async function prepareTests(options: PrepareTestsOptions): Promise<Prepar
   const candidates: CandidateTest[] = [];
   const alreadyPassing: CandidateTest[] = [];
   for (const test of found) {
-    const command = config.testCommand.replaceAll("{filter}", escapeRegExp(test.name));
-    const result = await runCommand(command, cwd);
+    const result = await runCommand(singleTestCommand(config.testCommand, test.name), cwd);
     if (result.exitCode === 0) {
       alreadyPassing.push(test);
       toRemove.push(test);

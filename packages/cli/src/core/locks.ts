@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve as resolvePath } from "node:path";
 
 /** Relative to the project root, with forward slashes like the paths recorded inside it. */
-const LOCKS_PATH = "specs-core/locks.json";
+export const LOCKS_PATH = "specs-core/locks.json";
 
 export interface LockEntry {
   test: string;
