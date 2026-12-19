@@ -18,7 +18,6 @@ export class FakePanel {
 
   webview = {
     html: "",
-    cspSource: "fake:",
     postMessage: async (message: { html: string }) => {
       this.shown.push(message.html);
       return true;

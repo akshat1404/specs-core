@@ -29,7 +29,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "pnpm --filter specs-core build && tsc -p tsconfig.json --noEmit",
     "pretest": "pnpm --filter specs-core build && pnpm build"
   },
   "dependencies": {

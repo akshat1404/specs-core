@@ -30,7 +30,8 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.textDocuments.length = 0;
   for (const panel of fake.panels) if (!panel.disposed) panel.dispose();
-  for (const p of projects.splice(0)) rmSync(p.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  // A command started by a closed screen may still be using the folder for a moment.
+  for (const p of projects.splice(0)) await vi.waitFor(() => rmSync(p.dir, { recursive: true, force: true }), WAIT);
 });
 
 function lensesFor(fsPath: string) {
