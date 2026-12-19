@@ -140,10 +140,19 @@ pre { overflow: auto; max-height: 60vh; padding: 10px; background: var(--vscode-
 const SCRIPT = `
 const vscode = acquireVsCodeApi();
 const view = document.getElementById("view");
+const scrolledTo = new Set();
 window.addEventListener("message", ({ data }) => {
   const hadFocus = document.activeElement?.closest("[data-answer]");
   view.innerHTML = data.html;
   if (hadFocus) view.querySelector("[data-answer]")?.focus();
+  // The approvals and the result can start below the visible part, so show each once when it appears.
+  for (const selector of [".answers", ".result"]) {
+    const found = view.querySelector(selector);
+    if (found && !scrolledTo.has(selector)) {
+      scrolledTo.add(selector);
+      found.closest(".test, .result").scrollIntoView({ block: "nearest" });
+    }
+  }
 });
 view.addEventListener("click", ({ target }) => {
   const button = target.closest("[data-answer]");
