@@ -49,6 +49,8 @@ function describeEvent(specId: string, event: RunEvent): string {
       return `${label}: running the agent...`;
     case "agent-done":
       return `${label}: agent finished (exit code ${event.exitCode}). Running the tests...`;
+    case "locks-restored":
+      return `${label}: the agent changed approved tests. Put back: ${event.files.join(", ")}`;
   }
 }
 
@@ -72,10 +74,10 @@ async function runRun(cwd: string, specPath: string | undefined): Promise<number
         console.log(`Spec ${specId}: tests already pass. The agent was not called.`);
         return 0;
       case "passed":
-        console.log(`PASSED: spec ${specId} tests pass after ${plural(result.attempts)}.`);
+        console.log(`PASSED: spec ${specId} tests pass after ${plural(result.attempts)}.${describeRestored(result.timesRestored)}`);
         return 0;
       case "failed":
-        console.log(`FAILED: spec ${specId} tests still fail after ${plural(result.attempts)}.`);
+        console.log(`FAILED: spec ${specId} tests still fail after ${plural(result.attempts)}.${describeRestored(result.timesRestored)}`);
         return 1;
     }
   } catch (error) {
@@ -86,6 +88,11 @@ async function runRun(cwd: string, specPath: string | undefined): Promise<number
 
 function plural(attempts: number): string {
   return attempts === 1 ? "1 attempt" : `${attempts} attempts`;
+}
+
+function describeRestored(times: number | undefined): string {
+  if (times === undefined) return "";
+  return ` Approved test files were put back ${times === 1 ? "1 time" : `${times} times`}.`;
 }
 
 const TESTS_USAGE = "Usage: specs-core tests <spec-file>";
