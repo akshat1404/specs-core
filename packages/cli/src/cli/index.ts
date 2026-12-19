@@ -2,12 +2,17 @@
 import { createInterface } from "node:readline";
 import {
   applyDecisions,
+  commitSpec,
+  commitTests,
   describeMissing,
+  finishRun,
   initProject,
   prepareTests,
+  requireCleanProject,
   runSpec,
   specIdFromPath,
   type CandidateTest,
+  type RecordOptions,
   type RemovalResult,
   type Requirement,
   type RunEvent,
@@ -37,6 +42,10 @@ function runInit(cwd: string): number {
   return 0;
 }
 
+function recordOptions(cwd: string, specPath: string): RecordOptions {
+  return { cwd, specPath, onCommit: ({ id, message }) => console.log(`Committed ${id}: ${message}`) };
+}
+
 const RUN_USAGE = "Usage: specs-core run <spec-file>";
 
 function describeEvent(specId: string, event: RunEvent): string {
@@ -62,6 +71,9 @@ async function runRun(cwd: string, specPath: string | undefined): Promise<number
   }
   try {
     const specId = specIdFromPath(specPath);
+    const record = recordOptions(cwd, specPath);
+    await requireCleanProject(record);
+    await commitSpec(record);
     const result = await runSpec({
       cwd,
       specPath,
@@ -70,6 +82,8 @@ async function runRun(cwd: string, specPath: string | undefined): Promise<number
         if (line) console.log(line);
       },
     });
+    await finishRun({ ...record, result });
+    if (result.status === "failed") console.log("The changes were left in place, not committed.");
     switch (result.status) {
       case "already-passing":
         console.log(`Spec ${specId}: tests already pass. The agent was not called.`);
@@ -163,6 +177,9 @@ async function runTests(cwd: string, specPath: string | undefined): Promise<numb
   }
   try {
     const specId = specIdFromPath(specPath);
+    const record = recordOptions(cwd, specPath);
+    await requireCleanProject(record);
+    await commitSpec(record);
     const prepared = await prepareTests({
       cwd,
       specPath,
@@ -209,6 +226,7 @@ async function runTests(cwd: string, specPath: string | undefined): Promise<numb
     console.log(
       `Approved ${result.approved.length}, rejected ${result.rejected.length}. Approved tests are recorded in specs-core/locks.json.`,
     );
+    await commitTests({ ...record, prepared, decisions: result });
     let exitCode = 0;
     if (result.missing.length > 0) {
       console.log(describeMissing(result.missing, prepared.requirements));

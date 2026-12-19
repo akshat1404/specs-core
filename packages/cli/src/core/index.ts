@@ -32,4 +32,6 @@ export {
   type ApplyDecisionsOptions,
   type DecisionsResult,
 } from "./tests.js";
+export { requireCleanProject, commitSpec, commitTests, finishRun, type RecordOptions } from "./record.js";
+export type { Commit } from "./git.js";
 export { runFlow, locateSpec, type FlowEvent, type FlowOptions, type FlowResult, type SpecLocation } from "./flow.js";

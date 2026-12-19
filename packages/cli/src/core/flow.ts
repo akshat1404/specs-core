@@ -1,11 +1,15 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve as resolvePath } from "node:path";
+import type { Commit } from "./git.js";
 import { loadConfig, runSpec, specIdFromPath, type CommandResult, type RunEvent } from "./loop.js";
+import { commitSpec, commitTests, finishRun, requireCleanProject } from "./record.js";
 import {
   applyDecisions,
   describeMissing,
+  discardTests,
   prepareTests,
   readRequirements,
+  snapshotTestFiles,
   type CandidateTest,
   type PreparedTests,
   type Requirement,
@@ -28,6 +32,7 @@ export type FlowEvent =
   /** The tests to approve. `notes` says what was left out, and which requirements have no test. */
   | { type: "tests-ready"; tests: CandidateTest[]; notes: string[] }
   | { type: "test-answered"; name: string; approved: boolean }
+  | { type: "commit"; commit: Commit }
   /** Always the last event. */
   | { type: "result"; result: FlowResult };
 
@@ -85,12 +90,15 @@ function reviewNotes(prepared: PreparedTests): string[] {
 
 /**
  * Run a spec from start to finish: read it, have its tests written, get each
- * one approved, then build until they pass. Everything is reported through
- * events. Errors end the flow with a failed result instead of being thrown.
+ * one approved, then build until they pass. The spec, the tests, the code and
+ * the result are committed along the way. Everything is reported through events. Errors end the flow with a failed result instead of being thrown.
  */
 export async function runFlow(options: FlowOptions): Promise<FlowResult> {
   const { cwd, specPath, review, onEvent = () => {}, signal } = options;
+  const record = { cwd, specPath, onCommit: (commit: Commit) => onEvent({ type: "commit", commit }) };
   let current: { step: string; label: string } | undefined;
+  /** Test files as they were before the agent wrote tests. Set until the user has answered. */
+  let beforeTests: Map<string, string> | undefined;
 
   const start = (step: string, label: string) => {
     signal?.throwIfAborted();
@@ -108,10 +116,15 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
   };
 
   try {
+    start("clean", "Checking for uncommitted changes…");
+    await requireCleanProject(record);
+    done();
+
     start("read", "Reading spec…");
     const specId = specIdFromPath(specPath);
     const specText = readFileSync(resolvePath(cwd, specPath), "utf8");
     loadConfig(cwd);
+    await commitSpec(record);
     done();
 
     start("requirements", "Gathering requirements…");
@@ -120,10 +133,20 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
 
     const prepared = await writeTests();
     const approvedTests = await getApproval(prepared);
+    beforeTests = undefined;
     await recordDecisions(prepared, approvedTests);
     return end(await build(specId));
   } catch (error) {
-    if (signal?.aborted) return end({ status: "cancelled", message: "The run was stopped." });
+    if (signal?.aborted) {
+      // Nobody approved these tests, and leaving them would block the next run.
+      let message = "The run was stopped.";
+      try {
+        if (beforeTests) discardTests(cwd, specIdFromPath(specPath), beforeTests);
+      } catch (cause) {
+        message += ` Its unapproved tests could not be removed: ${cause instanceof Error ? cause.message : String(cause)}`;
+      }
+      return end({ status: "cancelled", message });
+    }
     const failedStep = current;
     if (failedStep) onEvent({ type: "step-failed", step: failedStep.step });
     return end({
@@ -136,6 +159,7 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
 
   async function writeTests(): Promise<PreparedTests> {
     start("write-tests", "Writing tests…");
+    beforeTests = snapshotTestFiles(cwd);
     let writing = true;
     const prepared = await prepareTests({
       cwd,
@@ -193,6 +217,8 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
         if (agent.exitCode !== 0) agentError = agent.output;
       },
     });
+    // Also when a requirement is left without a test: the spec is run again from here.
+    await commitTests({ ...record, prepared, decisions: result });
     const left = [...new Set([...prepared.stillPresent, ...result.stillPresent].map((t) => `${t.name} (${t.file})`))];
     const problems: string[] = [];
     if (left.length > 0) {
@@ -247,6 +273,10 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
         }
       },
     });
+    const passed = result.status !== "failed";
+    start("record", passed ? "Committing the code and recording the result…" : "Recording the result…");
+    await finishRun({ ...record, result });
+    done(passed ? undefined : "The changes were left in place, not committed.");
     switch (result.status) {
       case "already-passing":
         return { status: "passed", message: `Spec ${specId} tests already pass. The agent was not called.` };
