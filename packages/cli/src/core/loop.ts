@@ -25,7 +25,7 @@ export interface RunOptions {
 export type RunEvent =
   | { type: "tests-start"; attempt: number; maxAttempts: number }
   | { type: "tests-done"; attempt: number; maxAttempts: number; passed: boolean }
-  /** The agent changed or deleted these files, which hold approved tests. They were put back. */
+  /** The agent changed or deleted these files: approved test files, or locks.json. They were put back. */
   | { type: "locks-restored"; attempt: number; maxAttempts: number; files: string[] }
   | { type: "agent-start"; attempt: number; maxAttempts: number }
   | { type: "agent-done"; attempt: number; maxAttempts: number; exitCode: number };
@@ -35,7 +35,7 @@ export interface RunResult {
   specId: string;
   /** How many times the agent was called. */
   attempts: number;
-  /** After how many attempts approved test files had to be put back. Absent if the project has no approved tests. */
+  /** After how many attempts approved test files or locks.json had to be put back. Absent if the project has no locks.json. */
   timesRestored?: number;
 }
 
@@ -100,7 +100,7 @@ export function buildPrompt(
   if (restoredFiles.length > 0) {
     prompt +=
       `\n## Your changes to approved tests were undone\n\n` +
-      `In your last attempt you changed or deleted these files. They hold tests the user approved, so your changes to them were undone. ` +
+      `In your last attempt you changed or deleted these files. They hold tests the user approved, or the record of them (specs-core/locks.json), so your changes to them were undone. ` +
       `Do not change them again. Make the tests pass by changing the implementation:\n\n` +
       `${restoredFiles.map((file) => `- ${file}`).join("\n")}\n`;
   }
@@ -122,7 +122,7 @@ export function runCommand(command: string, cwd: string, stdin?: string): Promis
 }
 
 /**
- * Run `use` with an agent command that refuses edits to the locked files. The
+ * Run `use` with an agent command that refuses edits to the protected files. The
  * rules go in a temporary settings file rather than on the command line, so
  * unusual file names and long lists are safe.
  */
@@ -146,8 +146,8 @@ async function withLockedAgent<T>(
 /**
  * Run the loop for one spec: check its tests, then call the agent and re-run
  * the tests until they pass or `maxAttempts` is reached. Pass or fail is
- * decided only by the test command's exit code. Files holding approved tests
- * are put back after every attempt, before the tests run.
+ * decided only by the test command's exit code. Files holding approved tests,
+ * and locks.json, are put back after every attempt, before the tests run.
  */
 export async function runSpec(options: RunOptions): Promise<RunResult> {
   const { cwd, onEvent = () => {} } = options;

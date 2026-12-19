@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 
-const LOCKS_PATH = join("specs-core", "locks.json");
+/** Relative to the project root, with forward slashes like the paths recorded inside it. */
+const LOCKS_PATH = "specs-core/locks.json";
 
 export interface LockEntry {
   test: string;
@@ -16,7 +17,7 @@ export interface LockEntry {
 /** specs-core/locks.json: approved tests, grouped by spec ID. */
 export type Locks = Record<string, LockEntry[]>;
 
-/** The approved contents of every locked file, keyed by path. */
+/** The contents to keep for every protected file: the locked files and locks.json itself. Keyed by path. */
 export type LockedFiles = Map<string, Buffer>;
 
 export function locksExist(cwd: string): boolean {
@@ -74,8 +75,9 @@ export function findChangedLocks(cwd: string): string[] {
 }
 
 /**
- * Take a copy of every locked file, to restore from later. Throws if any of
- * them no longer matches its lock, because the approved contents are then lost.
+ * Take a copy of every locked file, and of locks.json itself if it exists, to
+ * restore from later. Throws if a locked file no longer matches its lock,
+ * because the approved contents are then lost.
  */
 export function loadLockedFiles(cwd: string): LockedFiles {
   const { files, changed } = checkLocks(cwd);
@@ -85,10 +87,11 @@ export function loadLockedFiles(cwd: string): LockedFiles {
         `Nothing was run. Put back the approved version of each file, then run again.`,
     );
   }
+  if (locksExist(cwd)) files.set(LOCKS_PATH, readFileSync(join(cwd, LOCKS_PATH)));
   return files;
 }
 
-/** Put back every locked file that changed or is gone. Returns their paths, sorted. */
+/** Put back every protected file that changed or is gone. Returns their paths, sorted. */
 export function restoreLockedFiles(cwd: string, files: LockedFiles): string[] {
   const restored: string[] = [];
   for (const [file, approved] of files) {

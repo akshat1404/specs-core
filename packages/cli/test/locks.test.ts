@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runSpec, type RunEvent } from "../src/core/index.js";
 import { makeFakeProject, type FakeProject } from "./helpers/fakeProject.js";
 
+const LOCKS = "specs-core/locks.json";
 const A = "test/a.test.ts";
 const B = "test/b.test.ts";
 const A_TEXT = "// approved a\n";
@@ -45,7 +46,9 @@ describe("locks during a run (core)", { timeout: 30_000 }, () => {
     await run(p);
 
     for (const call of [1, 2]) {
-      expect(p.agentInvocation(call).settings).toEqual({ permissions: { deny: [denyRule(p, A), denyRule(p, B)] } });
+      expect(p.agentInvocation(call).settings).toEqual({
+        permissions: { deny: [denyRule(p, LOCKS), denyRule(p, A), denyRule(p, B)] },
+      });
     }
   });
 
@@ -56,6 +59,7 @@ describe("locks during a run (core)", { timeout: 30_000 }, () => {
 
     expect(p.agentInvocation(1).settings?.permissions?.deny).toEqual([
       denyRule(p, "app/\\[id\\]/(group)/my $page.test.ts"),
+      denyRule(p, LOCKS),
     ]);
   });
 
