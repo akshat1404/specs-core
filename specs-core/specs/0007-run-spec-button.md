@@ -29,3 +29,16 @@ Running a spec shouldn't mean typing commands. In VS Code, the user opens a spec
 - Changing how tests are written or approved (for example, one requirement at a time). The screen shows today's flow.
 - Publishing the extension to the VS Code Marketplace. Installing it locally is enough.
 - Commits and writing results back into the spec.
+
+## Result
+- Commits: 9fac33e, a757447, e1fb43f, ec10fae, 9ff6bb4, 613e7f0
+- Files changed: packages/cli/src/cli/index.ts, packages/cli/src/core/ (flow.ts, index.ts, loop.ts, tests.ts), packages/cli/test/flow.test.ts, packages/cli/test/helpers/fakeFlowProject.ts, packages/vscode/ (new), pnpm-lock.yaml
+- R1 ✅  R2 ✅  R3 ✅  R4 ✅  R5 ✅  R6 ✅  R7 ✅
+- Full suite: passed (130/130: 117 in packages/cli, 13 in packages/vscode)
+
+## Summary
+The whole flow now lives in `core/flow.ts`. `runFlow` reads the spec, has the tests written, asks for each approval, then builds, and reports every step as an event. The new extension in `packages/vscode/` adds the button, draws those events and sends back the answers. The terminal commands behave as before. `packages/vscode/README.md` explains how to install the extension locally.
+The button and the passing path were also checked by hand in a real VS Code 1.150 window, using a fake agent. The flow has not been run with real Claude Code.
+Behaviour to know: if a rejection leaves a requirement without a test, the run stops as failed and the user runs the spec again. Each click asks the agent to write tests, even if all were approved earlier. Closing the screen stops the run once the current command finishes. A command that never exits is not timed out.
+Deviation: `pnpm-lock.yaml` is outside the Boundaries, but it has to list the new package. No new third-party dependency was added, so `src/vscode.d.ts` declares the few VS Code types used.
+Workarounds: the cleanup in `extension.test.ts` was changed after the tests were proven to fail, because Windows would not delete a folder still used by a stopping agent. It now retries. No assertion changed. The extension tests use a fake `vscode` module.
