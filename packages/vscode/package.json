@@ -1,0 +1,43 @@
+{
+  "name": "specs-core-vscode",
+  "displayName": "specs-core",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "specs-core",
+  "description": "Run a spec from VS Code and watch each step.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/extension.js",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "specs-core.runSpec",
+        "title": "Run spec",
+        "category": "specs-core"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "pnpm --filter specs-core build && pnpm build"
+  },
+  "dependencies": {
+    "specs-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
