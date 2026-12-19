@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve as resolvePath, sep } from "node:path";
 import { fingerprint, locksExist, readLocks, writeLocks, type Locks } from "./locks.js";
-import { loadConfig, runCommand, specIdFromPath } from "./loop.js";
+import { loadConfig, runCommand, specIdFromPath, type CommandResult } from "./loop.js";
 
 /** The instructions sent to the agent. Kept as separate files so they can be improved without touching code. */
 const WRITE_TEMPLATE_URL = new URL("../prompts/write-tests.md", import.meta.url);
@@ -66,6 +66,8 @@ export interface PrepareTestsOptions {
   /** Path to the spec file, absolute or relative to `cwd`. */
   specPath: string;
   onEvent?: (event: TestsEvent) => void;
+  /** Called with the exit code and output of each agent call: writing the tests, then any removal. Throwing stops the work. */
+  onAgentResult?: (result: CommandResult) => void;
 }
 
 export interface ApplyDecisionsOptions {
@@ -73,6 +75,8 @@ export interface ApplyDecisionsOptions {
   prepared: PreparedTests;
   /** Names of the candidates the user approved. Every other candidate is rejected. */
   approvedTests: string[];
+  /** Called with the exit code and output of the agent call that removes rejected tests. */
+  onAgentResult?: (result: CommandResult) => void;
 }
 
 export interface DecisionsResult extends RemovalResult {
@@ -91,6 +95,20 @@ export function parseRequirements(specText: string): Requirement[] {
     requirements.push({ id: match[1]!, text: match[2]! });
   }
   return requirements;
+}
+
+/** Like parseRequirements, but throws if there are none. */
+export function readRequirements(specText: string): Requirement[] {
+  const requirements = parseRequirements(specText);
+  if (requirements.length === 0) {
+    throw new Error(`The spec has no requirements. Add lines like "- R1: ..." under a "## Requirements" heading.`);
+  }
+  return requirements;
+}
+
+export function describeMissing(missing: string[], requirements: Requirement[]): string {
+  const text = new Map(requirements.map((r) => [r.id, r.text]));
+  return `Missing tests for: ${missing.map((id) => `${id} (${text.get(id)})`).join(", ")}`;
 }
 
 /** All files under `cwd`, as forward-slash paths relative to it, skipping node_modules, .git and the top-level specs-core/. */
@@ -246,13 +264,15 @@ async function removeTests(
   agentCommand: string,
   specId: string,
   tests: CandidateTest[],
+  onAgentResult?: (result: CommandResult) => void,
 ): Promise<RemovalResult> {
   if (tests.length === 0) return { stillPresent: [], restored: [] };
   const names = new Set(tests.map((t) => t.name));
   const holding = new Set(tests.map((t) => t.file));
   const before = snapshotTestFiles(cwd);
 
-  await runCommand(agentCommand, cwd, buildTestRemovalPrompt(tests));
+  const agent = await runCommand(agentCommand, cwd, buildTestRemovalPrompt(tests));
+  onAgentResult?.(agent);
 
   const after = snapshotTestFiles(cwd);
   const restored: string[] = [];
@@ -283,10 +303,7 @@ export async function prepareTests(options: PrepareTestsOptions): Promise<Prepar
   const specId = specIdFromPath(specPath);
   const config = loadConfig(cwd);
   const specText = readFileSync(resolvePath(cwd, specPath), "utf8");
-  const requirements = parseRequirements(specText);
-  if (requirements.length === 0) {
-    throw new Error(`The spec has no requirements. Add lines like "- R1: ..." under a "## Requirements" heading.`);
-  }
+  const requirements = readRequirements(specText);
   const claudeMdPath = join(cwd, "CLAUDE.md");
   const claudeMd = existsSync(claudeMdPath) ? readFileSync(claudeMdPath, "utf8") : undefined;
   const locks = readLocks(cwd);
@@ -296,6 +313,7 @@ export async function prepareTests(options: PrepareTestsOptions): Promise<Prepar
   onEvent({ type: "agent-start" });
   const prompt = buildTestWritingPrompt({ specId, specPath, specText, claudeMd, approvedTests });
   const agent = await runCommand(config.agentCommand, cwd, prompt);
+  options.onAgentResult?.(agent);
   onEvent({ type: "agent-done", exitCode: agent.exitCode });
 
   const known = new Set(requirements.map((r) => r.id));
@@ -336,7 +354,7 @@ export async function prepareTests(options: PrepareTestsOptions): Promise<Prepar
   }
 
   if (toRemove.length > 0) onEvent({ type: "remove-start", count: toRemove.length });
-  const removal = await removeTests(cwd, config.agentCommand, specId, toRemove);
+  const removal = await removeTests(cwd, config.agentCommand, specId, toRemove, options.onAgentResult);
 
   const covered = lockedRequirements(locks, specId);
   for (const test of candidates) for (const id of test.requirements) covered.add(id);
@@ -365,7 +383,7 @@ export async function applyDecisions(options: ApplyDecisionsOptions): Promise<De
   const approved = prepared.candidates.filter((t) => approvedNames.has(t.name));
   const rejected = prepared.candidates.filter((t) => !approvedNames.has(t.name));
 
-  const removal = await removeTests(cwd, config.agentCommand, prepared.specId, rejected);
+  const removal = await removeTests(cwd, config.agentCommand, prepared.specId, rejected, options.onAgentResult);
 
   const locks = readLocks(cwd);
   if (approved.length > 0) {

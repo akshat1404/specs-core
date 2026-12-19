@@ -2,6 +2,7 @@
 import { createInterface } from "node:readline";
 import {
   applyDecisions,
+  describeMissing,
   initProject,
   prepareTests,
   runSpec,
@@ -96,11 +97,6 @@ function describeRestored(times: number | undefined): string {
 }
 
 const TESTS_USAGE = "Usage: specs-core tests <spec-file>";
-
-function describeMissing(missing: string[], requirements: Requirement[]): string {
-  const text = new Map(requirements.map((r) => [r.id, r.text]));
-  return `Missing tests for: ${missing.map((id) => `${id} (${text.get(id)})`).join(", ")}`;
-}
 
 /** Reads answers one line at a time from stdin. Returns undefined once stdin ends. */
 function lineReader(): { next(): Promise<string | undefined>; close(): void } {

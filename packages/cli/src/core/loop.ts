@@ -19,6 +19,10 @@ export interface RunOptions {
   /** Path to the spec file, absolute or relative to `cwd`. */
   specPath: string;
   onEvent?: (event: RunEvent) => void;
+  /** Called with the exit code and output of each agent call. */
+  onAgentResult?: (result: CommandResult) => void;
+  /** Called with the exit code and output of each test run. */
+  onTestResult?: (result: CommandResult) => void;
 }
 
 /** `attempt` is 0 for the check before the agent is first called. */
@@ -170,6 +174,7 @@ export async function runSpec(options: RunOptions): Promise<RunResult> {
   const runTests = async (attempt: number): Promise<CommandResult> => {
     onEvent({ type: "tests-start", attempt, maxAttempts });
     const result = await runCommand(testCommand, cwd);
+    options.onTestResult?.(result);
     onEvent({ type: "tests-done", attempt, maxAttempts, passed: result.exitCode === 0 });
     return result;
   };
@@ -185,6 +190,7 @@ export async function runSpec(options: RunOptions): Promise<RunResult> {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       onEvent({ type: "agent-start", attempt, maxAttempts });
       const agent = await runCommand(agentCommand, cwd, buildPrompt(specPath, specText, lastFailure, restored));
+      options.onAgentResult?.(agent);
       onEvent({ type: "agent-done", attempt, maxAttempts, exitCode: agent.exitCode });
 
       restored = restoreLockedFiles(cwd, locked);

@@ -11,12 +11,15 @@ export {
   type RunOptions,
   type RunEvent,
   type RunResult,
+  type CommandResult,
 } from "./loop.js";
 export { readLocks, findChangedLocks, type LockEntry, type Locks } from "./locks.js";
 export {
   prepareTests,
   applyDecisions,
   parseRequirements,
+  readRequirements,
+  describeMissing,
   buildTestWritingPrompt,
   buildTestRemovalPrompt,
   type Requirement,
@@ -29,3 +32,4 @@ export {
   type ApplyDecisionsOptions,
   type DecisionsResult,
 } from "./tests.js";
+export { runFlow, locateSpec, type FlowEvent, type FlowOptions, type FlowResult, type SpecLocation } from "./flow.js";
