@@ -12,12 +12,11 @@ export {
   type RunEvent,
   type RunResult,
 } from "./loop.js";
+export { readLocks, findChangedLocks, type LockEntry, type Locks } from "./locks.js";
 export {
   prepareTests,
   applyDecisions,
   parseRequirements,
-  readLocks,
-  findChangedLocks,
   buildTestWritingPrompt,
   buildTestRemovalPrompt,
   type Requirement,
@@ -27,8 +26,6 @@ export {
   type PreparedTests,
   type TestsEvent,
   type PrepareTestsOptions,
-  type LockEntry,
-  type Locks,
   type ApplyDecisionsOptions,
   type DecisionsResult,
 } from "./tests.js";

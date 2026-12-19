@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve as resolvePath, sep } from "node:path";
+import { fingerprint, locksExist, readLocks, writeLocks, type Locks } from "./locks.js";
 import { loadConfig, runCommand, specIdFromPath } from "./loop.js";
 
 /** The instructions sent to the agent. Kept as separate files so they can be improved without touching code. */
@@ -9,7 +9,6 @@ const REMOVE_TEMPLATE_URL = new URL("../prompts/remove-tests.md", import.meta.ur
 
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
-const LOCKS_PATH = join("specs-core", "locks.json");
 
 export interface Requirement {
   id: string;
@@ -69,18 +68,6 @@ export interface PrepareTestsOptions {
   onEvent?: (event: TestsEvent) => void;
 }
 
-export interface LockEntry {
-  test: string;
-  requirements: string[];
-  /** The file that holds the test, relative to the project root. */
-  file: string;
-  /** sha256 of the whole file's contents. */
-  sha256: string;
-}
-
-/** specs-core/locks.json: approved tests, grouped by spec ID. */
-export type Locks = Record<string, LockEntry[]>;
-
 export interface ApplyDecisionsOptions {
   cwd: string;
   prepared: PreparedTests;
@@ -104,38 +91,6 @@ export function parseRequirements(specText: string): Requirement[] {
     requirements.push({ id: match[1]!, text: match[2]! });
   }
   return requirements;
-}
-
-export function readLocks(cwd: string): Locks {
-  const path = join(cwd, LOCKS_PATH);
-  if (!existsSync(path)) return {};
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as Locks;
-  } catch {
-    throw new Error("specs-core/locks.json is not valid JSON.");
-  }
-}
-
-function writeLocks(cwd: string, locks: Locks): void {
-  writeFileSync(join(cwd, LOCKS_PATH), JSON.stringify(locks, null, 2) + "\n");
-}
-
-function fingerprint(cwd: string, file: string): string {
-  return createHash("sha256").update(readFileSync(join(cwd, file))).digest("hex");
-}
-
-/**
- * Files holding approved tests whose contents changed since they were locked,
- * or that no longer exist. Sorted.
- */
-export function findChangedLocks(cwd: string): string[] {
-  const changed = new Set<string>();
-  for (const entries of Object.values(readLocks(cwd))) {
-    for (const entry of entries) {
-      if (!existsSync(join(cwd, entry.file)) || fingerprint(cwd, entry.file) !== entry.sha256) changed.add(entry.file);
-    }
-  }
-  return [...changed].sort();
 }
 
 /** All files under `cwd`, as forward-slash paths relative to it, skipping node_modules, .git and the top-level specs-core/. */
@@ -428,7 +383,7 @@ export async function applyDecisions(options: ApplyDecisionsOptions): Promise<De
     }
   }
 
-  if (approved.length > 0 || existsSync(join(cwd, LOCKS_PATH))) writeLocks(cwd, locks);
+  if (approved.length > 0 || locksExist(cwd)) writeLocks(cwd, locks);
 
   const covered = lockedRequirements(locks, prepared.specId);
   return { approved, rejected, ...removal, missing: missingRequirements(prepared.requirements, covered) };
