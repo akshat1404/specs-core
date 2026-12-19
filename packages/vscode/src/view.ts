@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
-import type { CandidateTest, FlowEvent, FlowResult, Requirement } from "specs-core/dist/core/index.js";
+import type { CandidateTest, Commit, FlowEvent, FlowResult, Requirement } from "specs-core/dist/core/index.js";
 
 interface Step {
   id: string;
@@ -14,10 +14,11 @@ export interface View {
   steps: Step[];
   requirements: Requirement[];
   review?: { tests: CandidateTest[]; notes: string[]; answers: Record<string, boolean> };
+  commits: Commit[];
   result?: FlowResult;
 }
 
-export const EMPTY_VIEW: View = { steps: [], requirements: [] };
+export const EMPTY_VIEW: View = { steps: [], requirements: [], commits: [] };
 
 export function addEvent(view: View, event: FlowEvent): View {
   const updateStep = (id: string, change: Partial<Step>): View => ({
@@ -41,6 +42,8 @@ export function addEvent(view: View, event: FlowEvent): View {
         ...view,
         review: { ...view.review, answers: { ...view.review.answers, [event.name]: event.approved } },
       };
+    case "commit":
+      return { ...view, commits: [...view.commits, event.commit] };
     case "result":
       return { ...view, result: event.result };
   }
@@ -104,6 +107,10 @@ export function renderView(view: View): string {
       ...notes.map((note) => `<p class="note">${escape(note)}</p>`),
       `<ol class="tests">${tests.map((test, i) => renderTest(view, test, i)).join("")}</ol>`,
     );
+  }
+  if (view.commits.length > 0) {
+    const items = view.commits.map((c) => `<li class="commit"><code>${escape(c.id)}</code> ${escape(c.message)}</li>`);
+    parts.push(`<h2>Commits</h2><ul class="plain">${items.join("")}</ul>`);
   }
   if (view.result) parts.push(renderResult(view.result));
   return parts.join("\n");
